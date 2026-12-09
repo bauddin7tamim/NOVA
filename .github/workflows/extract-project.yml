@@ -37,7 +37,11 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses || true
+        run: |
+          set +e
+          yes | sdkmanager --licenses
+          sdkmanager --licenses </dev/null
+          exit 0
 
       - name: Install Android SDK 35
         run: |
