@@ -21,18 +21,10 @@ jobs:
 
           mkdir -p extracted
 
-          ZIP_FILE=""
+          ZIP_FILE="NOVA_Project.zip"
 
-          for FILE in "Nova Project.zip" "NOVA-Project.zip" "NOVA Project.zip"; do
-            if [[ -f "$FILE" ]]; then
-              ZIP_FILE="$FILE"
-              break
-            fi
-          done
-
-          if [[ -z "$ZIP_FILE" ]]; then
-            echo "ERROR: Project ZIP file not found!"
-            echo "Available files:"
+          if [[ ! -f "$ZIP_FILE" ]]; then
+            echo "ERROR: NOVA_Project.zip not found!"
             ls -la
             exit 1
           fi
@@ -44,7 +36,7 @@ jobs:
           SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
 
           if [[ -z "$SETTINGS_FILE" ]]; then
-            echo "ERROR: settings.gradle or settings.gradle.kts not found!"
+            echo "ERROR: Gradle settings file not found!"
             exit 1
           fi
 
