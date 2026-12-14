@@ -9,39 +9,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-
-      - name: Extract REHANA Project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          ZIP_FILE="Nova Project.zip"
-
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "ERROR: Nova Project.zip not found!"
-            ls -lah
-            exit 1
-          fi
-
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
-
-          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-
-          if [[ -z "$SETTINGS_FILE" ]]; then
-            echo "ERROR: Gradle settings file not found!"
-            exit 1
-          fi
-
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Project found: $PROJECT_DIR"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -54,85 +26,108 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Setup Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK 35
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
           set +o pipefail
           yes | sdkmanager --licenses
           set -o pipefail
-
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Repair Gradle and Kotlin
+      - name: Prepare NOVA source
         shell: bash
         run: |
           set -euo pipefail
+          archive="$GITHUB_WORKSPACE/Nova Project.zip"
+          source_root="$GITHUB_WORKSPACE"
 
-          python3 - "$PROJECT_DIR" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
+          if [[ -f "$archive" ]]; then
+            rm -rf "$GITHUB_WORKSPACE/.nova-source"
+            mkdir -p "$GITHUB_WORKSPACE/.nova-source"
+            unzip -q "$archive" -d "$GITHUB_WORKSPACE/.nova-source"
 
-          project = Path(sys.argv[1])
+            settings_file="$(find "$GITHUB_WORKSPACE/.nova-source" -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              -not -path '*/.git/*' -print -quit)"
 
-          gradle_file = project / "app/build.gradle"
-          kotlin_file = project / "app/src/main/java/com/nova/jarvis/MainActivity.kt"
+            if [[ -z "$settings_file" ]]; then
+              echo "ERROR: Nova Project.zip has no Gradle settings file."
+              exit 1
+            fi
 
-          gradle_text = gradle_file.read_text()
+            source_root="$(dirname "$settings_file")"
 
-          marker = "// Also create a REHANA-branded APK filename"
+          elif [[ ! -f "$GITHUB_WORKSPACE/settings.gradle" && ! -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]]; then
 
-          if marker in gradle_text:
-              gradle_text = gradle_text.split(marker, 1)[0].rstrip() + "\n"
-          else:
-              gradle_text = re.sub(
-                  r"(?ms)^\s*tasks\.named\(['\"]assembleDebug['\"]\)\s*\{.*?^\s*\}\s*$",
-                  "",
-                  gradle_text
-              )
+            settings_file="$(find "$GITHUB_WORKSPACE" -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              -not -path '*/.git/*' -not -path '*/.gradle/*' -print -quit)"
 
-          if re.search(r"tasks\.named\(['\"]assembleDebug['\"]\)", gradle_text):
-              raise SystemExit("Old Gradle finalizer still exists!")
+            if [[ -z "$settings_file" ]]; then
+              echo "ERROR: Android Gradle project not found."
+              exit 1
+            fi
 
-          gradle_file.write_text(gradle_text)
+            source_root="$(dirname "$settings_file")"
+          fi
 
-          kotlin_text = kotlin_file.read_text()
-
-          kotlin_text = re.sub(
-              r"(?m)^([ \t]*)singleLine\s*=\s*true\s*$",
-              r"\1isSingleLine = true",
-              kotlin_text
-          )
-
-          kotlin_file.write_text(kotlin_text)
-
-          print("Gradle and Kotlin fixes completed!")
-          PY
-
-      - name: Build REHANA APK
-        run: |
-          gradle --no-daemon --stacktrace -p "$PROJECT_DIR" :app:assembleDebug
-
-      - name: Rename and Verify APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          SOURCE_APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [[ ! -f "$SOURCE_APK" ]]; then
-            echo "APK was not generated!"
+          if [[ ! -f "$source_root/app/build.gradle" || ! -d "$source_root/app/src/main" ]]; then
+            echo "ERROR: Invalid Android project structure."
             exit 1
           fi
 
-          mkdir -p output
-          cp "$SOURCE_APK" output/REHANA.apk
+          echo "PROJECT_ROOT=$source_root" >> "$GITHUB_ENV"
+          echo "Building from: $source_root"
 
-          echo "REHANA APK generated successfully!"
+          grep -nE 'versionCode|versionName' "$source_root/app/build.gradle" || true
+
+      - name: Verify Gemini Source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          brain="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisBrain.kt"
+
+          if grep -R -F "Gemini did not return a usable text answer for the multi-turn chat test" "$PROJECT_ROOT/app/src/main/java"; then
+            echo "ERROR: Old Gemini connection test detected."
+            exit 1
+          fi
+
+          grep -q 'App build: 1.1.3' "$brain"
+          grep -q 'getAvailableGeminiModels(context, key)' "$brain"
+          grep -q ':streamGenerateContent?alt=sse' "$brain"
+          grep -q 'readGeminiSseResponse' "$brain"
+
+          echo "Gemini source verification passed."
+
+      - name: Run Unit Tests
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Build REHANA Debug APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify and Rename APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SOURCE_APK="$PROJECT_ROOT/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [[ ! -s "$SOURCE_APK" ]]; then
+            echo "ERROR: APK was not generated or is empty!"
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp "$SOURCE_APK" "$GITHUB_WORKSPACE/output/REHANA.apk"
+
+          ls -lh "$GITHUB_WORKSPACE/output/REHANA.apk"
 
       - name: Upload REHANA APK
         uses: actions/upload-artifact@v4
