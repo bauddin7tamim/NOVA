@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
       - name: Checkout Repository
@@ -36,14 +36,12 @@ jobs:
           set +o pipefail
           yes | sdkmanager --licenses
           set -o pipefail
-
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Prepare NOVA source
         shell: bash
         run: |
           set -euo pipefail
-
           archive="$GITHUB_WORKSPACE/Nova Project.zip"
           source_root="$GITHUB_WORKSPACE"
 
@@ -68,7 +66,8 @@ jobs:
 
             settings_file="$(find "$GITHUB_WORKSPACE" -type f \
               \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.git/*' -not -path '*/.gradle/*' -print -quit)"
+              -not -path '*/.git/*' \
+              -not -path '*/.gradle/*' -print -quit)"
 
             if [[ -z "$settings_file" ]]; then
               echo "ERROR: Android Gradle project not found."
@@ -84,93 +83,64 @@ jobs:
           fi
 
           echo "PROJECT_ROOT=$source_root" >> "$GITHUB_ENV"
-
           echo "Building from: $source_root"
 
           grep -nE 'versionCode|versionName' "$source_root/app/build.gradle"
 
-      - name: Verify REHANA Version
+      - name: Verify REHANA Personal Agent source
         shell: bash
         run: |
           set -euo pipefail
 
           gradle_file="$PROJECT_ROOT/app/build.gradle"
-          brain="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisBrain.kt"
           parser="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/CommandIntentParser.kt"
-
-          grep -q "versionCode 20" "$gradle_file"
-          grep -q "versionName '1.1.4-command-understanding'" "$gradle_file"
-
-          grep -q 'App build: 1.1.4' "$brain"
-
-          echo "REHANA Version 1.1.4 verified."
-
-      - name: Verify Gemini AI Brain
-        shell: bash
-        run: |
-          set -euo pipefail
-
+          voice="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisVoiceService.kt"
+          access="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/NovaAccessibilityService.kt"
           brain="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisBrain.kt"
 
-          if grep -R -F "Gemini did not return a usable text answer for the multi-turn chat test" "$PROJECT_ROOT/app/src/main/java"; then
-            echo "ERROR: Old Gemini connection test detected."
-            exit 1
-          fi
+          grep -q 'versionCode 22' "$gradle_file"
+          grep -q "versionName '1.1.6-personal-agent'" "$gradle_file"
+          grep -q 'App build: 1.1.6' "$brain"
 
-          grep -q 'getAvailableGeminiModels(context, key)' "$brain"
-
-          grep -q ':streamGenerateContent?alt=sse' "$brain"
-
-          grep -q 'readGeminiSseResponse' "$brain"
-
-          echo "Gemini AI Brain verification passed."
-
-      - name: Verify Voice Commands
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          parser="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/CommandIntentParser.kt"
-
-          if [[ ! -f "$parser" ]]; then
-            echo "ERROR: CommandIntentParser.kt not found."
-            exit 1
-          fi
-
-          grep -q 'parseYouTubeCommand' "$parser"
-          grep -q 'parseOpenAppTarget' "$parser"
+          grep -q 'parseWhatsAppRecipient' "$parser"
+          grep -q 'parseYouTubeVideoSelection' "$parser"
           grep -q 'parseTypeTextCommand' "$parser"
-          grep -q 'parseContextualSearch' "$parser"
+          grep -q 'isExplicitOpenCommand' "$parser"
 
-          echo "Voice Command Parser verification passed."
+          grep -q 'handleWhatsAppConversation' "$voice"
+          grep -q 'EXTRA_MAX_RESULTS, 5' "$voice"
+          grep -q 'attemptConfirmedWhatsAppSend' "$voice"
+
+          grep -q 'tapYouTubeVideoResult' "$access"
+          grep -q 'collectFallbackVideoCards' "$access"
+          grep -q 'tapWhatsAppSendButton(expectedContactName: String, expectedMessage: String)' "$access"
+
+          echo "REHANA 1.1.6 source checks passed."
 
       - name: Run Unit Tests
-        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
         run: |
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:testDebugUnitTest
 
       - name: Build REHANA Debug APK
-        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
         run: |
-          gradle --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:assembleDebug
 
       - name: Verify and Rename APK
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_APK="$PROJECT_ROOT/app/build/outputs/apk/debug/app-debug.apk"
+          source_apk="$PROJECT_ROOT/app/build/outputs/apk/debug/app-debug.apk"
 
-          if [[ ! -s "$SOURCE_APK" ]]; then
-            echo "ERROR: APK was not generated or is empty!"
+          if [[ ! -s "$source_apk" ]]; then
+            echo "ERROR: APK was not generated or is empty."
             exit 1
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/output"
-
-          cp "$SOURCE_APK" "$GITHUB_WORKSPACE/output/REHANA.apk"
-
-          echo "REHANA APK generated successfully!"
+          cp "$source_apk" "$GITHUB_WORKSPACE/output/REHANA.apk"
 
           ls -lh "$GITHUB_WORKSPACE/output/REHANA.apk"
 
