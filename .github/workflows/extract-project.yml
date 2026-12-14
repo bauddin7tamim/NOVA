@@ -28,8 +28,6 @@ jobs:
           fi
 
           mkdir -p extracted
-
-          echo "Extracting REHANA project..."
           unzip -q "$ZIP_FILE" -d extracted
 
           SETTINGS_FILE=$(find extracted -type f \
@@ -69,8 +67,15 @@ jobs:
       - name: Install Android SDK 35
         shell: bash
         run: |
+          set -e
+
+          set +o pipefail
           yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          set -o pipefail
+
+          sdkmanager "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Fix Gradle Build Configuration
         shell: bash
@@ -92,14 +97,14 @@ jobs:
               content = content.split(marker, 1)[0].rstrip() + "\n"
 
           if "tasks.named('assembleDebug')" in content:
-              raise SystemExit("ERROR: Invalid assembleDebug finalizer remains!")
+              raise SystemExit("Invalid assembleDebug finalizer remains!")
 
           if 'tasks.named("assembleDebug")' in content:
-              raise SystemExit("ERROR: Invalid assembleDebug finalizer remains!")
+              raise SystemExit("Invalid assembleDebug finalizer remains!")
 
           path.write_text(content)
 
-          print("Gradle configuration checked and fixed.")
+          print("Gradle configuration checked.")
           PY
 
       - name: Build REHANA APK
@@ -109,10 +114,8 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          echo "Checking Android Gradle project..."
           gradle --no-daemon projects
 
-          echo "Building REHANA APK..."
           gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Rename and Verify APK
@@ -134,7 +137,7 @@ jobs:
 
           cp "$SOURCE_APK" output/REHANA.apk
 
-          echo "REHANA APK successfully generated!"
+          echo "REHANA APK generated successfully!"
 
           ls -lh output/REHANA.apk
 
