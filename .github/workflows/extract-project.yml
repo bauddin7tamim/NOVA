@@ -42,6 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           archive="$GITHUB_WORKSPACE/Nova Project.zip"
           source_root="$GITHUB_WORKSPACE"
 
@@ -66,8 +67,7 @@ jobs:
 
             settings_file="$(find "$GITHUB_WORKSPACE" -type f \
               \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.git/*' \
-              -not -path '*/.gradle/*' -print -quit)"
+              -not -path '*/.git/*' -not -path '*/.gradle/*' -print -quit)"
 
             if [[ -z "$settings_file" ]]; then
               echo "ERROR: Android Gradle project not found."
@@ -78,11 +78,12 @@ jobs:
           fi
 
           if [[ ! -f "$source_root/app/build.gradle" || ! -d "$source_root/app/src/main" ]]; then
-            echo "ERROR: Invalid Android project structure."
+            echo "ERROR: Invalid Android project structure: $source_root"
             exit 1
           fi
 
           echo "PROJECT_ROOT=$source_root" >> "$GITHUB_ENV"
+
           echo "Building from: $source_root"
 
           grep -nE 'versionCode|versionName' "$source_root/app/build.gradle"
@@ -98,13 +99,14 @@ jobs:
           access="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/NovaAccessibilityService.kt"
           brain="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisBrain.kt"
 
-          grep -q 'versionCode 22' "$gradle_file"
-          grep -q "versionName '1.1.6-personal-agent'" "$gradle_file"
-          grep -q 'App build: 1.1.6' "$brain"
+          grep -q 'versionCode 24' "$gradle_file"
+          grep -q "versionName '1.1.8-agent-controls'" "$gradle_file"
+          grep -q 'App build: 1.1.8' "$brain"
 
           grep -q 'parseWhatsAppRecipient' "$parser"
           grep -q 'parseYouTubeVideoSelection' "$parser"
           grep -q 'parseTypeTextCommand' "$parser"
+          grep -q 'isYouTubeSkipAdCommand' "$parser"
           grep -q 'isExplicitOpenCommand' "$parser"
 
           grep -q 'handleWhatsAppConversation' "$voice"
@@ -112,20 +114,23 @@ jobs:
           grep -q 'attemptConfirmedWhatsAppSend' "$voice"
 
           grep -q 'tapYouTubeVideoResult' "$access"
+          grep -q 'skipYouTubeAd' "$access"
           grep -q 'collectFallbackVideoCards' "$access"
           grep -q 'tapWhatsAppSendButton(expectedContactName: String, expectedMessage: String)' "$access"
 
-          echo "REHANA 1.1.6 source checks passed."
+          echo "REHANA 1.1.8 source checks passed."
 
       - name: Run Unit Tests
         shell: bash
         run: |
-          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:testDebugUnitTest
+          gradle --no-daemon --stacktrace \
+            -p "$PROJECT_ROOT" :app:testDebugUnitTest
 
       - name: Build REHANA Debug APK
         shell: bash
         run: |
-          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:assembleDebug
+          gradle --no-daemon --stacktrace \
+            -p "$PROJECT_ROOT" :app:assembleDebug
 
       - name: Verify and Rename APK
         shell: bash
@@ -140,6 +145,7 @@ jobs:
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/output"
+
           cp "$source_apk" "$GITHUB_WORKSPACE/output/REHANA.apk"
 
           ls -lh "$GITHUB_WORKSPACE/output/REHANA.apk"
@@ -151,3 +157,4 @@ jobs:
           path: output/REHANA.apk
           if-no-files-found: error
           retention-days: 7
+          
