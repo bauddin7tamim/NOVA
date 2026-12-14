@@ -30,9 +30,7 @@ jobs:
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
-          SETTINGS_FILE=$(find extracted -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit)
+          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
 
           if [[ -z "$SETTINGS_FILE" ]]; then
             echo "ERROR: Gradle settings file not found!"
@@ -63,90 +61,78 @@ jobs:
         shell: bash
         run: |
           set -e
+          set +o pipefail
+          yes | sdkmanager --licenses
+          set -o pipefail
 
-          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-          sdkmanager "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Fix Kotlin MainActivity Error
+      - name: Repair Gradle and Kotlin
         shell: bash
         run: |
           set -euo pipefail
 
-          MAIN_ACTIVITY="$(find "$PROJECT_DIR/app/src/main/java" \
-            -type f -name MainActivity.kt -print -quit)"
-
-          if [[ -z "$MAIN_ACTIVITY" ]]; then
-            echo "ERROR: MainActivity.kt not found!"
-            exit 1
-          fi
-
-          python3 - "$MAIN_ACTIVITY" <<'PY'
-          import sys
+          python3 - "$PROJECT_DIR" <<'PY'
           import re
+          import sys
           from pathlib import Path
 
-          path = Path(sys.argv[1])
-          content = path.read_text()
+          project = Path(sys.argv[1])
 
-          pattern = re.compile(
-              r'(?m)^([ \t]*)singleLine\s*=\s*true\s*$'
-          )
+          gradle_file = project / "app/build.gradle"
+          kotlin_file = project / "app/src/main/java/com/nova/jarvis/MainActivity.kt"
 
-          updated, count = pattern.subn(
-              r'\1isSingleLine = true',
-              content
-          )
+          gradle_text = gradle_file.read_text()
 
-          if count:
-              path.write_text(updated)
-              print("Kotlin singleLine property fixed.")
-          elif re.search(
-              r'(?m)^\s*isSingleLine\s*=\s*true\s*$',
-              content
-          ):
-              print("Kotlin property already fixed.")
+          marker = "// Also create a REHANA-branded APK filename"
+
+          if marker in gradle_text:
+              gradle_text = gradle_text.split(marker, 1)[0].rstrip() + "\n"
           else:
-              raise SystemExit(
-                  "ERROR: singleLine property not found."
+              gradle_text = re.sub(
+                  r"(?ms)^\s*tasks\.named\(['\"]assembleDebug['\"]\)\s*\{.*?^\s*\}\s*$",
+                  "",
+                  gradle_text
               )
+
+          if re.search(r"tasks\.named\(['\"]assembleDebug['\"]\)", gradle_text):
+              raise SystemExit("Old Gradle finalizer still exists!")
+
+          gradle_file.write_text(gradle_text)
+
+          kotlin_text = kotlin_file.read_text()
+
+          kotlin_text = re.sub(
+              r"(?m)^([ \t]*)singleLine\s*=\s*true\s*$",
+              r"\1isSingleLine = true",
+              kotlin_text
+          )
+
+          kotlin_file.write_text(kotlin_text)
+
+          print("Gradle and Kotlin fixes completed!")
           PY
 
       - name: Build REHANA APK
-        shell: bash
         run: |
-          set -euo pipefail
-
-          cd "$PROJECT_DIR"
-
-          gradle --no-daemon projects
-
-          gradle --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace -p "$PROJECT_DIR" :app:assembleDebug
 
       - name: Rename and Verify APK
         shell: bash
         run: |
           set -euo pipefail
 
-          APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
-
-          SOURCE_APK="$APK_DIR/app-debug.apk"
+          SOURCE_APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
           if [[ ! -f "$SOURCE_APK" ]]; then
-            echo "ERROR: APK was not generated!"
-            find "$PROJECT_DIR" -type f -name "*.apk"
+            echo "APK was not generated!"
             exit 1
           fi
 
           mkdir -p output
-
           cp "$SOURCE_APK" output/REHANA.apk
 
           echo "REHANA APK generated successfully!"
-
-          ls -lh output/REHANA.apk
 
       - name: Upload REHANA APK
         uses: actions/upload-artifact@v4
