@@ -42,7 +42,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           archive="$GITHUB_WORKSPACE/Nova Project.zip"
           source_root="$GITHUB_WORKSPACE"
 
@@ -52,12 +51,10 @@ jobs:
 
             unzip -q "$archive" -d "$GITHUB_WORKSPACE/.nova-source"
 
-            settings_file="$(find "$GITHUB_WORKSPACE/.nova-source" -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.git/*' -print -quit)"
+            settings_file="$(find "$GITHUB_WORKSPACE/.nova-source" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.git/*' -print -quit)"
 
             if [[ -z "$settings_file" ]]; then
-              echo "ERROR: Nova Project.zip has no Gradle settings file."
+              echo "ERROR: Gradle settings file not found."
               exit 1
             fi
 
@@ -65,12 +62,10 @@ jobs:
 
           elif [[ ! -f "$GITHUB_WORKSPACE/settings.gradle" && ! -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]]; then
 
-            settings_file="$(find "$GITHUB_WORKSPACE" -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.git/*' -not -path '*/.gradle/*' -print -quit)"
+            settings_file="$(find "$GITHUB_WORKSPACE" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.git/*' -not -path '*/.gradle/*' -print -quit)"
 
             if [[ -z "$settings_file" ]]; then
-              echo "ERROR: Android Gradle project not found."
+              echo "ERROR: Android project not found."
               exit 1
             fi
 
@@ -78,7 +73,7 @@ jobs:
           fi
 
           if [[ ! -f "$source_root/app/build.gradle" || ! -d "$source_root/app/src/main" ]]; then
-            echo "ERROR: Invalid Android project structure: $source_root"
+            echo "ERROR: Invalid Android project."
             exit 1
           fi
 
@@ -99,38 +94,40 @@ jobs:
           access="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/NovaAccessibilityService.kt"
           brain="$PROJECT_ROOT/app/src/main/java/com/nova/jarvis/JarvisBrain.kt"
 
-          grep -q 'versionCode 24' "$gradle_file"
-          grep -q "versionName '1.1.8-agent-controls'" "$gradle_file"
-          grep -q 'App build: 1.1.8' "$brain"
+          grep -q 'versionCode 26' "$gradle_file"
+          grep -q "versionName '1.2.0-agent-actions'" "$gradle_file"
+          grep -q 'App build: 1.2.0' "$brain"
 
-          grep -q 'parseWhatsAppRecipient' "$parser"
+          grep -q 'parseWhatsAppComposeCommand' "$parser"
           grep -q 'parseYouTubeVideoSelection' "$parser"
+          grep -q 'isYouTubeResultsReadRequest' "$parser"
+          grep -q 'isScreenControlStatusRequest' "$parser"
           grep -q 'parseTypeTextCommand' "$parser"
-          grep -q 'isYouTubeSkipAdCommand' "$parser"
-          grep -q 'isExplicitOpenCommand' "$parser"
+          grep -q 'isScreenReadRequest' "$parser"
+          grep -q 'isGenericAppOpenRequest' "$parser"
 
           grep -q 'handleWhatsAppConversation' "$voice"
-          grep -q 'EXTRA_MAX_RESULTS, 5' "$voice"
           grep -q 'attemptConfirmedWhatsAppSend' "$voice"
+          grep -q 'searchYouTubeInCurrentApp' "$voice"
+          grep -q 'searchInCurrentApp' "$voice"
 
           grep -q 'tapYouTubeVideoResult' "$access"
+          grep -q 'readYouTubeResults' "$access"
           grep -q 'skipYouTubeAd' "$access"
-          grep -q 'collectFallbackVideoCards' "$access"
+          grep -q 'launchExternalActivityVerified' "$access"
           grep -q 'tapWhatsAppSendButton(expectedContactName: String, expectedMessage: String)' "$access"
 
-          echo "REHANA 1.1.8 source checks passed."
+          echo "REHANA 1.2.0 source checks passed."
 
       - name: Run Unit Tests
         shell: bash
         run: |
-          gradle --no-daemon --stacktrace \
-            -p "$PROJECT_ROOT" :app:testDebugUnitTest
+          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:testDebugUnitTest
 
       - name: Build REHANA Debug APK
         shell: bash
         run: |
-          gradle --no-daemon --stacktrace \
-            -p "$PROJECT_ROOT" :app:assembleDebug
+          gradle --no-daemon --stacktrace -p "$PROJECT_ROOT" :app:assembleDebug
 
       - name: Verify and Rename APK
         shell: bash
@@ -140,7 +137,7 @@ jobs:
           source_apk="$PROJECT_ROOT/app/build/outputs/apk/debug/app-debug.apk"
 
           if [[ ! -s "$source_apk" ]]; then
-            echo "ERROR: APK was not generated or is empty."
+            echo "ERROR: APK was not generated."
             exit 1
           fi
 
@@ -157,4 +154,3 @@ jobs:
           path: output/REHANA.apk
           if-no-files-found: error
           retention-days: 7
-          
